@@ -6,9 +6,8 @@ This repo started as a fork of [deadpool-nx](https://github.com/panalexeu/deadpo
 
 What exists now is **phase 0**, an Android app shell in `android/`:
 
-- starts and shows a fullscreen window (SDL3)
-- reads a gamepad, built and labelled for a PS4 controller
-- checks whether your game files are in the folder the app expects
+- a launcher: browse for your ISO, install the game files from it, then play
+- a test screen (SDL3) that shows the game-file status and gamepad input, labelled for a PS4 controller
 - builds in GitHub Actions (`.github/workflows/android-shell.yml`)
 
 Status: written but not yet built or run on a device. The first CI run and the first install are the tests.
@@ -17,9 +16,9 @@ Status: written but not yet built or run on a device. The first CI run and the f
 
 1. Push these files, open the Actions tab, run "Android shell APK", download the `zmod-deadpool-shell-debug-apk` artifact.
 2. Install the APK (it is debug-signed; allow installs from your file manager or use `adb install`).
-3. Pair the PS4 controller in Android Bluetooth settings (hold Share + PS until the light bar flashes), or connect it by USB.
-4. Open the app. Pass: the controller name shows with "(PS4)", pressed buttons are listed, and the stick squares move.
-5. Copy your extracted game (`default.xex` and `TransGame/`) into `deadpool-extract/` inside `/sdcard/Android/data/com.zmod.deadpool/files/` (for example with `adb push`). The screen should switch to "FOUND" within a second.
+3. Open the app. In the launcher, tap **Browse for ISO**, pick your Deadpool Xbox 360 ISO, then tap **Install game**. Wait for the progress bar to finish; it shows "GAME FILES: INSTALLED" when done.
+4. Optional: pair a PS4 controller in Android Bluetooth settings (hold Share + PS until the light bar flashes), or connect it by USB. The launcher works with the D-pad and Cross.
+5. Tap **Play**. For now this opens the test screen. Pass: it shows `default.xex: FOUND`, `TransGame/: FOUND`, and (with a controller) the controller name, pressed buttons and moving sticks.
 
 If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the workflow), the NDK version, and the Gradle/AGP pairing in `android/build.gradle.kts`.
 
