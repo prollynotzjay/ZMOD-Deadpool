@@ -31,21 +31,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
+      # No setup-android action: the GitHub runner image already has the Android SDK
+      # (ANDROID_HOME is set), and that action's own sdkmanager call was failing.
       - name: Install Android SDK packages
         run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "sdkmanager=$SDKM"
           # The runner image already ships most of these, so a failed install is
           # reported but does not stop the job; the Gradle build fails clearly
           # later if something is genuinely missing.
           set +e
-          yes | sdkmanager --licenses > /dev/null
+          yes | "$SDKM" --licenses > /dev/null
           for pkg in "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1"; do
             echo "::group::$pkg"
-            sdkmanager --install "$pkg" --verbose || echo "::warning::sdkmanager could not install $pkg"
+            "$SDKM" --install "$pkg" --verbose || echo "::warning::sdkmanager could not install $pkg"
             echo "::endgroup::"
           done
-          sdkmanager --list_installed
+          "$SDKM" --list_installed
           exit 0
 
       - name: Fetch SDL3
