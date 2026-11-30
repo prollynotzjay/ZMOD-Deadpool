@@ -1,0 +1,38 @@
+# Android port: status and plan
+
+## Where this stands
+
+This repo started as a fork of [deadpool-nx](https://github.com/panalexeu/deadpool-nx), a Switch port that draws with deko3d. The game itself does **not** run on Android yet.
+
+What exists now is **phase 0**, an Android app shell in `android/`:
+
+- starts and shows a fullscreen window (SDL3)
+- reads a gamepad, built and labelled for a PS4 controller
+- checks whether your game files are in the folder the app expects
+- builds in GitHub Actions (`.github/workflows/android-shell.yml`)
+
+Status: written but not yet built or run on a device. The first CI run and the first install are the tests.
+
+## Test phase 0
+
+1. Push these files, open the Actions tab, run "Android shell APK", download the `zmod-deadpool-shell-debug-apk` artifact.
+2. Install the APK (it is debug-signed; allow installs from your file manager or use `adb install`).
+3. Pair the PS4 controller in Android Bluetooth settings (hold Share + PS until the light bar flashes), or connect it by USB.
+4. Open the app. Pass: the controller name shows with "(PS4)", pressed buttons are listed, and the stick squares move.
+5. Copy your extracted game (`default.xex` and `TransGame/`) into `deadpool-extract/` inside `/sdcard/Android/data/com.zmod.deadpool/files/` (for example with `adb push`). The screen should switch to "FOUND" within a second.
+
+If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the workflow), the NDK version, and the Gradle/AGP pairing in `android/build.gradle.kts`.
+
+## What is still missing for the real game
+
+1. **Android runtime layer.** The Switch build relies on Switch services for memory, threads, files, audio and input. Each needs an Android equivalent (large memory reservation, threads, SDL audio and input).
+2. **A Vulkan renderer.** SDK patches `0001` to `0017` are deko3d-specific. A Vulkan backend has to replace them. Whether the PC project (deadpool-recomp / rexglue-sdk) has one that can be reused has not been checked.
+3. **Shaders.** The Switch pipeline converts shaders to DKSH. Android needs SPIR-V plus a pipeline cache.
+4. **ARM-specific fixes** already done for the Switch (memory barriers, NEON) should carry over, but this is unverified.
+5. **Performance.** The Switch build is CPU-bound in fights at 30 fps and 540p. Phones will need testing.
+
+## Why the full build can't run in a public repo
+
+Codegen needs your own `default.xex`, and the generated code and shaders are derived from the game. They must never be pushed to a public repo or published as release files. A public CI run can only build the shell above.
+
+A full CI build would have to run in a private repo or a private runner that fetches the game from private storage. Locally, the steps are the ones in the README (`tools/setup.sh`, then `tools/switch/codegen.sh`, with the Android toolchain in place of the Switch one).
