@@ -26,6 +26,10 @@ git fetch -q --depth 1 origin "$sha"
 git checkout -q FETCH_HEAD
 
 mods="thirdparty/fmt thirdparty/spdlog thirdparty/xxHash thirdparty/utfcpp thirdparty/tomlplusplus thirdparty/simde thirdparty/cli11"
+if [ -n "${SDK_ALL:-}" ]; then
+  # Everything the Linux/Vulkan build needs (skips Windows-only and test submodules).
+  mods="$mods thirdparty/libmspack thirdparty/glslang thirdparty/FFmpeg thirdparty/vulkan-headers thirdparty/vulkan-loader thirdparty/vulkan-memory-allocator thirdparty/imgui thirdparty/spirv-tools thirdparty/spirv-headers thirdparty/o1heap thirdparty/sdl3 thirdparty/inja"
+fi
 # shellcheck disable=SC2086
 git submodule update --init --depth 1 $mods || git submodule update --init $mods
 

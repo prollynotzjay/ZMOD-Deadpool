@@ -11,7 +11,7 @@ What exists now is **phase 0**, an Android app shell in `android/`:
 - builds in GitHub Actions (`.github/workflows/android-shell.yml`)
 - **M1, the engine skeleton**: `libdeadpool_engine.so`, built with the NDK and loaded by the launcher, which shows `ENGINE: READY` plus device checks (Android version, memory page size, a 4 GiB address reservation, and, when the SDK links, a fiber switch test). It contains no game code.
 
-Status: written but not yet built or run on a device. The first CI run and the first install are the tests.
+Status: M1 is done and verified on a device (engine READY, SDK core linked, fiber switch test PASS). M2 (runtime layer) is in progress; see the probe below.
 
 ## Test phase 0
 
@@ -37,3 +37,7 @@ If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the 
 Codegen needs your own `default.xex`, and the generated code and shaders are derived from the game. They must never be pushed to a public repo or published as release files. A public CI run can only build the shell above.
 
 A full CI build would have to run in a private repo or a private runner that fetches the game from private storage. Locally, the steps are the ones in the README (`tools/setup.sh`, then `tools/switch/codegen.sh`, with the Android toolchain in place of the Switch one).
+
+## M2 probe
+
+The runtime layer needs the SDK's filesystem, kernel, system, UI, audio (FFmpeg), input and Vulkan code built for Android, which the SDK does not support yet. To list every problem in one go: Actions -> Android shell APK -> Run workflow -> tick **probe**. Download the `probe-logs` artifact (`probe-errors.txt` first).
