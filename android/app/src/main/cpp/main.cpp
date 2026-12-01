@@ -78,11 +78,41 @@ void DrawStick(SDL_Renderer* r, float cx, float cy, float radius, float x, float
     SDL_RenderFillRect(r, &dot);
 }
 
+// Draws text, breaking it into lines that fit maxWidth (debug font is 8 units per character).
+// Returns the y position for the next line.
+float DrawWrapped(SDL_Renderer* r, float x, float y, float maxWidth, float step, const std::string& text) {
+    size_t perLine = static_cast<size_t>(maxWidth / 8.0f);
+    if (perLine < 8) {
+        perLine = 8;
+    }
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t len = text.size() - pos;
+        if (len > perLine) {
+            len = perLine;
+            size_t brk = text.rfind(' ', pos + len);
+            if (brk != std::string::npos && brk > pos) {
+                len = brk - pos;
+            }
+        }
+        SDL_RenderDebugText(r, x, y, text.substr(pos, len).c_str());
+        y += step;
+        pos += len;
+        while (pos < text.size() && text[pos] == ' ') {
+            ++pos;
+        }
+    }
+    return y;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
+
+    // The launcher is landscape; without this SDL follows the phone's auto-rotate setting.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
@@ -158,13 +188,13 @@ int main(int argc, char** argv) {
         const float step = 12.0f;
 
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderDebugText(renderer, 8.0f, y, "ZMOD Deadpool - Android shell (phase 0, game not included)");
-        y += step * 2.0f;
+        y = DrawWrapped(renderer, 8.0f, y, w - 16.0f, step,
+                        "ZMOD Deadpool - Android test screen (game not included yet)");
+        y += step;
 
         SDL_SetRenderDrawColor(renderer, 170, 170, 190, 255);
         SDL_snprintf(line, sizeof(line), "Game folder: %s", baseDir.empty() ? "(no external storage)" : gameDir.c_str());
-        SDL_RenderDebugText(renderer, 8.0f, y, line);
-        y += step;
+        y = DrawWrapped(renderer, 8.0f, y, w - 16.0f, step, line);
 
         SDL_SetRenderDrawColor(renderer, xexFound ? 80 : 255, xexFound ? 220 : 90, 90, 255);
         SDL_RenderDebugText(renderer, 8.0f, y, xexFound ? "default.xex: FOUND" : "default.xex: MISSING");
@@ -210,7 +240,26 @@ int main(int argc, char** argv) {
             SDL_RenderDebugText(renderer, 8.0f, y, "Controller: none found");
             y += step;
             SDL_SetRenderDrawColor(renderer, 170, 170, 190, 255);
-            SDL_RenderDebugText(renderer, 8.0f, y, "Pair it in Android Bluetooth settings (hold Share + PS), or plug in over USB.");
+            y = DrawWrapped(renderer, 8.0f, y, w - 16.0f, step,
+                            "Pair it in Android Bluetooth settings (hold Share + PS until the light bar flashes), "
+                            "or plug it in over USB. It must show as connected in Android first.");
+
+            // Diagnostics: what does SDL see at all?
+            int joyCount = 0;
+            SDL_JoystickID* joys = SDL_GetJoysticks(&joyCount);
+            SDL_snprintf(line, sizeof(line), "Input devices seen by SDL: %d", joys ? joyCount : 0);
+            y += step;
+            SDL_RenderDebugText(renderer, 8.0f, y, line);
+            y += step;
+            for (int i = 0; joys && i < joyCount && i < 6; ++i) {
+                const char* jn = SDL_GetJoystickNameForID(joys[i]);
+                SDL_snprintf(line, sizeof(line), "  %s%s", jn ? jn : "(unnamed)",
+                             SDL_IsGamepad(joys[i]) ? "  [usable as gamepad]" : "  [NOT recognised as gamepad]");
+                y = DrawWrapped(renderer, 8.0f, y, w - 16.0f, step, line);
+            }
+            if (joys) {
+                SDL_free(joys);
+            }
         }
 
         SDL_RenderPresent(renderer);

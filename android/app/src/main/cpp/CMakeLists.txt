@@ -17,3 +17,6 @@ add_subdirectory("${ZMOD_SDL_DIR}" "${CMAKE_BINARY_DIR}/sdl3")
 # SDLActivity loads "SDL3" and then "main"; main() lives in libmain.so.
 add_library(main SHARED main.cpp)
 target_link_libraries(main PRIVATE SDL3::SDL3)
+
+# The engine skeleton: libdeadpool_engine.so, loaded by the launcher (Engine.java).
+add_subdirectory(engine)

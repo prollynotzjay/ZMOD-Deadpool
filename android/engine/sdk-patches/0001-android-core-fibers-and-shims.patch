@@ -1,0 +1,170 @@
+diff --git a/include/rex/main_android.h b/include/rex/main_android.h
+new file mode 100644
+index 0000000..c5ddeb3
+--- /dev/null
++++ b/include/rex/main_android.h
+@@ -0,0 +1,19 @@
++/**
++ * @file        rex/main_android.h
++ * @brief       Android helpers the POSIX core expects (the Xenia original does not exist in ReXGlue)
++ */
++
++#pragma once
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_ANDROID
++
++namespace rex {
++
++/// Android API level of the running device (android_get_device_api_level()).
++int GetAndroidApiLevel();
++
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
+diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
+index bae1eb6..05afa90 100644
+--- a/include/rex/thread/fiber.h
++++ b/include/rex/thread/fiber.h
+@@ -14,9 +14,17 @@
+ #include <rex/platform.h>
+ #include <cstddef>
+ 
+-// Switch goes before Linux on purpose: platform.h turns on both, and
+-// Horizon has no <ucontext.h>.
+-#if REX_PLATFORM_SWITCH
++// Hand-written AAPCS64 context switch (fiber_switch.cpp). Horizon has no <ucontext.h>, and Android's libc
++// has no makecontext/swapcontext either.
++#if REX_PLATFORM_SWITCH || (REX_PLATFORM_ANDROID && defined(__aarch64__))
++#define REX_FIBER_ASM 1
++#else
++#define REX_FIBER_ASM 0
++#endif
++
++// The assembly backend goes before Linux on purpose: platform.h turns on both, and
++// neither Horizon nor Android has a usable <ucontext.h>.
++#if REX_FIBER_ASM
+ #include <cstdint>
+ #include <vector>
+ #elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+@@ -30,8 +38,8 @@
+ #include <vector>
+ #endif
+ 
+-#if REX_PLATFORM_SWITCH
+-/// First C++ code that runs on a new Horizon fiber. It is called by the
++#if REX_FIBER_ASM
++/// First C++ code that runs on a new assembly-backend fiber. It is called by the
+ /// assembly trampoline in fiber_switch.cpp, and never returns.
+ extern "C" [[noreturn]] void rex_fiber_trampoline(void);
+ #endif
+@@ -67,7 +75,7 @@ struct Fiber {
+ #if REX_PLATFORM_WIN32
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
+-#elif REX_PLATFORM_SWITCH
++#elif REX_FIBER_ASM
+  public:
+   /// Registers AAPCS64 requires the callee to preserve. They are all that needs saving in a
+   /// cooperative context switch: the compiler has already saved the volatile ones before calling
+diff --git a/src/core/android_support.cpp b/src/core/android_support.cpp
+new file mode 100644
+index 0000000..b66e967
+--- /dev/null
++++ b/src/core/android_support.cpp
+@@ -0,0 +1,36 @@
++/**
++ * @file        rex/core/android_support.cpp
++ * @brief       Android glue for the POSIX core: API level, and the content-URI hooks it declares
++ */
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_ANDROID
++
++#include <android/api-level.h>
++
++#include <rex/filesystem.h>
++#include <rex/main_android.h>
++
++namespace rex {
++
++int GetAndroidApiLevel() {
++  return android_get_device_api_level();
++}
++
++namespace filesystem {
++
++bool IsAndroidContentUri(const std::string_view source) {
++  return source.starts_with("content://");
++}
++
++// Opening a content:// URI needs JNI (ContentResolver). Not wired up yet: the launcher installs the
++// game into the app's own folder, so the runtime reads plain files.
++int OpenAndroidContentFileDescriptor(const std::string_view /*uri*/, const char* /*mode*/) {
++  return -1;
++}
++
++}  // namespace filesystem
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/core/fiber_posix.cpp b/src/core/fiber_posix.cpp
+index 4fe1ca6..95683eb 100644
+--- a/src/core/fiber_posix.cpp
++++ b/src/core/fiber_posix.cpp
+@@ -17,7 +17,7 @@
+ #endif
+ 
+ #include <rex/platform.h>
+-#if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
++#if (REX_PLATFORM_LINUX || REX_PLATFORM_MAC) && !REX_PLATFORM_ANDROID
+ 
+ #include <rex/thread/fiber.h>
+ 
+diff --git a/src/core/fiber_switch.cpp b/src/core/fiber_switch.cpp
+index f9583f7..382242b 100644
+--- a/src/core/fiber_switch.cpp
++++ b/src/core/fiber_switch.cpp
+@@ -29,7 +29,7 @@
+ 
+ #include <rex/platform.h>
+ 
+-#if REX_PLATFORM_SWITCH
++#if REX_PLATFORM_SWITCH || (REX_PLATFORM_ANDROID && defined(__aarch64__))
+ 
+ #include <rex/thread/fiber.h>
+ 
+@@ -174,4 +174,4 @@ extern "C" [[noreturn]] void rex_fiber_trampoline(void) {
+   std::abort();
+ }
+ 
+-#endif  // REX_PLATFORM_SWITCH
++#endif  // REX_PLATFORM_SWITCH || Android arm64
+diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
+index b52bf39..15d523c 100644
+--- a/src/core/memory_posix.cpp
++++ b/src/core/memory_posix.cpp
+@@ -51,10 +51,18 @@
+ #include <dlfcn.h>
+ #include <sys/ioctl.h>
+ 
+-#include <linux/ashmem.h>
++#include <rex/main_android.h>
+ 
+-// TODO(tomc): Android or maybe na. idk
+-// #include "xenia/base/main_android.h"
++#if __has_include(<linux/ashmem.h>)
++#include <linux/ashmem.h>
++#else
++// Newer NDKs no longer ship the ashmem uapi header. Only the pre-API-26 fallback below uses these.
++#define ASHMEM_NAME_LEN 256
++#define ASHMEM_NAME_DEF "dev/ashmem"
++#define __ASHMEMIOC 0x77
++#define ASHMEM_SET_NAME _IOW(__ASHMEMIOC, 1, char[ASHMEM_NAME_LEN])
++#define ASHMEM_SET_SIZE _IOW(__ASHMEMIOC, 3, size_t)
++#endif
+ #endif
+ 
+ namespace rex {

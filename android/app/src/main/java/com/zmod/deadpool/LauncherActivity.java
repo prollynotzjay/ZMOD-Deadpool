@@ -64,6 +64,9 @@ public class LauncherActivity extends Activity {
     private boolean installing;
     private boolean installed;
     private String xexNote = "";
+    private boolean engineChecked;
+    private boolean engineReady;
+    private String engineInfo = "";
     private final AtomicBoolean cancel = new AtomicBoolean(false);
 
     @Override
@@ -73,6 +76,30 @@ public class LauncherActivity extends Activity {
         setContentView(buildUi());
         updateUi();
         refreshInstallState();
+        refreshEngineState();
+    }
+
+    /** Loads the native engine library and runs its device checks, off the UI thread. */
+    private void refreshEngineState() {
+        new Thread(() -> {
+            boolean ok = false;
+            String info;
+            try {
+                ok = Engine.load();
+                info = ok ? Engine.nativeInfo() : Engine.loadError();
+            } catch (UnsatisfiedLinkError | RuntimeException e) {
+                ok = false;
+                info = String.valueOf(e.getMessage());
+            }
+            final boolean ready = ok;
+            final String text = info == null ? "" : (info.endsWith("\n") ? info : info + "\n");
+            runOnUiThread(() -> {
+                engineChecked = true;
+                engineReady = ready;
+                engineInfo = text;
+                updateUi();
+            });
+        }, "engine-check").start();
     }
 
     @Override
@@ -222,13 +249,16 @@ public class LauncherActivity extends Activity {
             gameStateText.setText("GAME FILES: NOT INSTALLED");
         }
 
-        File engine = new File(getApplicationInfo().nativeLibraryDir, "libdeadpool_engine.so");
-        if (engine.isFile()) {
+        if (!engineChecked) {
+            engineText.setTextColor(GRAY);
+            engineText.setText("ENGINE: CHECKING...");
+        } else if (engineReady) {
             engineText.setTextColor(GREEN);
-            engineText.setText("ENGINE: READY");
+            engineText.setText("ENGINE: READY\n" + engineInfo
+                + "Game code: not included yet.\nPLAY opens the test screen for now.");
         } else {
             engineText.setTextColor(YELLOW);
-            engineText.setText("ENGINE: NOT BUILT YET\nPLAY opens the controller and file test screen for now.");
+            engineText.setText("ENGINE: NOT LOADED\n" + engineInfo);
         }
 
         styleButton(selectBtn);

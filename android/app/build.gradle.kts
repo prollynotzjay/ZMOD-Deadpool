@@ -7,6 +7,10 @@ plugins {
 // or pass -Psdl3.dir=/path/to/SDL
 val sdlDir: String = (findProperty("sdl3.dir") as String?) ?: "${rootDir}/third_party/SDL"
 
+// Optional: a patched rexglue-sdk-nx tree (android/engine/ci/prepare_sdk.sh makes one). When given, the
+// engine links the SDK's core library; without it the engine is a stub. Pass with -Prexsdk.dir=<path>.
+val rexSdkDir: String? = findProperty("rexsdk.dir") as String?
+
 android {
     namespace = "com.zmod.deadpool"
     compileSdk = 34
@@ -27,6 +31,9 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DZMOD_SDL_DIR=$sdlDir")
+                if (rexSdkDir != null) {
+                    arguments += listOf("-DDEADPOOL_SDK_DIR=$rexSdkDir")
+                }
             }
         }
     }

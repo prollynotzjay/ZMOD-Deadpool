@@ -52,7 +52,7 @@ Verified hard requirements in `vulkan_device.cpp`: `independentBlend`, `fragment
 
 | # | Milestone | Done when |
 |---|---|---|
-| M1 | Engine skeleton: SDK built with the NDK (Vulkan on, deko off), `main_android.h` shim, app trimmed of Switch code, linked into the Gradle shell with no game code | CI builds an APK; the launcher shows "ENGINE: READY" |
+| M1 (written; first CI run pending) | Engine skeleton: SDK built with the NDK (Vulkan on, deko off), `main_android.h` shim, app trimmed of Switch code, linked into the Gradle shell with no game code | CI builds an APK; the launcher shows "ENGINE: READY" |
 | M2 | Runtime layer: fibers, guest memory, fault handler, threads on Android | A test build starts the kernel and creates guest threads, with log output |
 | M3 | Codegen for arm64 on your PC and compile the result with the NDK | `libdeadpool_engine.so` links with the game code |
 | M4 | Renderer Path A: first frame, Vulkan feature dump | Boot screens draw on the phone |

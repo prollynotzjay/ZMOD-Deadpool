@@ -9,6 +9,7 @@ What exists now is **phase 0**, an Android app shell in `android/`:
 - a launcher: browse for your ISO, install the game files from it, then play
 - a test screen (SDL3) that shows the game-file status and gamepad input, labelled for a PS4 controller
 - builds in GitHub Actions (`.github/workflows/android-shell.yml`)
+- **M1, the engine skeleton**: `libdeadpool_engine.so`, built with the NDK and loaded by the launcher, which shows `ENGINE: READY` plus device checks (Android version, memory page size, a 4 GiB address reservation, and, when the SDK links, a fiber switch test). It contains no game code.
 
 Status: written but not yet built or run on a device. The first CI run and the first install are the tests.
 
@@ -18,6 +19,7 @@ Status: written but not yet built or run on a device. The first CI run and the f
 2. Install the APK (it is debug-signed; allow installs from your file manager or use `adb install`).
 3. Open the app. In the launcher, tap **Browse for ISO**, pick your Deadpool Xbox 360 ISO, then tap **Install game**. Wait for the progress bar to finish; it shows "GAME FILES: INSTALLED" when done.
 4. Optional: pair a PS4 controller in Android Bluetooth settings (hold Share + PS until the light bar flashes), or connect it by USB. The launcher works with the D-pad and Cross.
+4b. The launcher's engine line should read `ENGINE: READY`. Its second line says `SDK core: linked` (the ReXGlue core library built with the NDK) or `not linked (stub engine)` (the SDK step failed in CI; download the `build-logs` artifact and send me `sdk-build.log`). `NOT LOADED` means the library failed to load; the message under it says why.
 5. Tap **Play**. For now this opens the test screen. Pass: it shows `default.xex: FOUND`, `TransGame/: FOUND`, and (with a controller) the controller name, pressed buttons and moving sticks.
 
 If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the workflow), the NDK version, and the Gradle/AGP pairing in `android/build.gradle.kts`.
