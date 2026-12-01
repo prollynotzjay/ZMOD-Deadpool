@@ -25,8 +25,8 @@ If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the 
 ## What is still missing for the real game
 
 1. **Android runtime layer.** The Switch build relies on Switch services for memory, threads, files, audio and input. Each needs an Android equivalent (large memory reservation, threads, SDL audio and input).
-2. **A Vulkan renderer.** SDK patches `0001` to `0017` are deko3d-specific. A Vulkan backend has to replace them. Whether the PC project (deadpool-recomp / rexglue-sdk) has one that can be reused has not been checked.
-3. **Shaders.** The Switch pipeline converts shaders to DKSH. Android needs SPIR-V plus a pipeline cache.
+2. **A Vulkan renderer.** The SDK this port is built on already contains a Vulkan Xenos backend; the Deadpool app just doesn't use it (it uses its own deko3d renderer). The first step is to turn that backend on for Android, not to write one. See [PORT_AUDIT.md](PORT_AUDIT.md) for the details and the two options.
+3. **Shaders.** The Switch pipeline converts shaders to DKSH. The Vulkan path compiles to SPIR-V at run time, so a saved pipeline cache will be needed to avoid stutter.
 4. **ARM-specific fixes** already done for the Switch (memory barriers, NEON) should carry over, but this is unverified.
 5. **Performance.** The Switch build is CPU-bound in fights at 30 fps and 540p. Phones will need testing.
 
