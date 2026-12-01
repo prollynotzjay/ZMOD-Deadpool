@@ -1,18 +1,23 @@
 name: Android shell APK
 
-# Builds the phase-0 Android app (window + gamepad test + game-folder check).
-# It contains NO game data and NO recompiled game code, so it is safe to run
-# in a public repository.
+# Builds the Android app: launcher + ISO installer + test screen + the engine skeleton.
+# It contains NO game data and NO recompiled game code, so it is safe to run in a public repository.
+#
+# The engine skeleton links the ReXGlue SDK's core library when it can (SDK fetched at the commit this repo
+# pins, with the repo's patches). If that fails, the job still builds an APK with a stub engine and
+# uploads the failure log.
 
 on:
   push:
     branches: [main]
     paths:
       - "android/**"
+      - "patches/**"
       - ".github/workflows/android-shell.yml"
   pull_request:
     paths:
       - "android/**"
+      - "patches/**"
       - ".github/workflows/android-shell.yml"
   workflow_dispatch:
 
@@ -22,7 +27,7 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -58,16 +63,31 @@ jobs:
           # jars are never used here, and they trip wrapper validation.
           find android/third_party/SDL -name gradle-wrapper.jar -print -delete
 
+      - name: Prepare the ReXGlue SDK (optional)
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p logs
+          bash android/engine/ci/prepare_sdk.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rexglue-sdk-nx" 2>&1 | tee logs/sdk-prepare.log
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
           validate-wrappers: false
 
       - name: Build debug APK
-        run: gradle -p android assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: bash android/engine/ci/build_apk.sh "$RUNNER_TEMP/rexglue-sdk-nx" logs
 
       - uses: actions/upload-artifact@v4
         with:
           name: zmod-deadpool-shell-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: logs/
+          if-no-files-found: ignore
