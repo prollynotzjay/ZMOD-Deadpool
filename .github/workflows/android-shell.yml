@@ -20,6 +20,11 @@ on:
       - "patches/**"
       - ".github/workflows/android-shell.yml"
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "Also run the full-SDK NDK probe (slow; lists every Android build error of the runtime layer)"
+        type: boolean
+        default: false
 
 env:
   SDL_TAG: release-3.2.0
@@ -89,5 +94,24 @@ jobs:
         if: always()
         with:
           name: build-logs
+          path: logs/
+          if-no-files-found: ignore
+
+  # Optional, manual: builds the whole SDK with the NDK, keeps going past errors, uploads the error list.
+  # Produces no APK. Start it from the Actions tab: Run workflow -> tick "probe".
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe the full SDK build for Android
+        shell: bash
+        continue-on-error: true
+        run: bash android/engine/ci/probe_sdk_full.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rexglue-sdk-full" logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-logs
           path: logs/
           if-no-files-found: ignore
