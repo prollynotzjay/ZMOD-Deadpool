@@ -1,0 +1,26 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index aa8992e..dd4b0a3 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -74,6 +74,11 @@ elseif(UNIX)
+         system_posix.cpp
+         threading_posix.cpp
+     )
++    if(ANDROID)
++        # bionic has no makecontext/swapcontext: fiber_posix.cpp is empty there; use the hand-written
++        # aarch64 fibers, plus the Android shim.
++        target_sources(rexcore PRIVATE fiber_switch.cpp android_support.cpp)
++    endif()
+ elseif(REXGLUE_PLATFORM_SWITCH)
+     # Horizon/libnx/devkitA64. CMAKE_SYSTEM_NAME is Generic, so neither WIN32 nor
+     # UNIX is set; most of the POSIX layer builds on newlib and the gaps go into
+@@ -113,6 +118,9 @@ target_include_directories(rexcore PRIVATE
+ 
+ if(APPLE)
+     target_link_libraries(rexcore PRIVATE pthread)
++elseif(ANDROID)
++    # pthread and rt live inside bionic's libc.
++    target_link_libraries(rexcore PRIVATE dl log android)
+ elseif(UNIX)
+     target_link_libraries(rexcore PRIVATE pthread rt dl)
+ endif()
