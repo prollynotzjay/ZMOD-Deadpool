@@ -23,6 +23,14 @@ if(DEADPOOL_SDK_FULL)
     if(NOT TARGET SDL3::SDL3)
         message(FATAL_ERROR "The SDK did not define SDL3::SDL3")
     endif()
+    # The SDK sets CMAKE_DEBUG_POSTFIX "d", so a debug build named it libSDL3d.so, but SDLActivity loads "SDL3"
+    # by name (MainActivity.getLibraries) and failed with "libSDL3.so not found". The other SDK libraries keep
+    # their "d": they are only found through DT_NEEDED, never by name.
+    if(TARGET SDL3-shared)
+        set_target_properties(SDL3-shared PROPERTIES DEBUG_POSTFIX "" OUTPUT_NAME SDL3)
+    else()
+        message(FATAL_ERROR "The SDK did not define the SDL3-shared target")
+    endif()
 else()
     if(NOT DEFINED ZMOD_SDL_DIR OR NOT EXISTS "${ZMOD_SDL_DIR}/CMakeLists.txt")
         message(FATAL_ERROR
