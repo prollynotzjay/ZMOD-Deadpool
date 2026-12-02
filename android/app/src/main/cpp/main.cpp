@@ -105,6 +105,13 @@ float DrawWrapped(SDL_Renderer* r, float x, float y, float maxWidth, float step,
     return y;
 }
 
+// There is no logcat on the user's side: say on screen why the test screen can't start, instead of closing.
+void ShowFailure(const char* what) {
+    const std::string msg = std::string(what) + ": " + SDL_GetError();
+    SDL_Log("%s", msg.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ZMOD Deadpool test screen", msg.c_str(), nullptr);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -115,7 +122,7 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+        ShowFailure("SDL_Init failed");
         return 1;
     }
 
@@ -123,7 +130,7 @@ int main(int argc, char** argv) {
     SDL_Renderer* renderer = nullptr;
     if (!SDL_CreateWindowAndRenderer("ZMOD Deadpool", 0, 0, SDL_WINDOW_FULLSCREEN, &window,
                                      &renderer)) {
-        SDL_Log("SDL_CreateWindowAndRenderer failed: %s", SDL_GetError());
+        ShowFailure("SDL_CreateWindowAndRenderer failed");
         SDL_Quit();
         return 1;
     }
