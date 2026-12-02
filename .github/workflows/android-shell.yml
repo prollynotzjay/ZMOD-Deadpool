@@ -53,7 +53,7 @@ jobs:
           # later if something is genuinely missing.
           set +e
           yes | "$SDKM" --licenses > /dev/null
-          for pkg in "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1"; do
+          for pkg in "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "cmake;3.31.6"; do
             echo "::group::$pkg"
             "$SDKM" --install "$pkg" --verbose || echo "::warning::sdkmanager could not install $pkg"
             echo "::endgroup::"
@@ -71,6 +71,8 @@ jobs:
       - name: Prepare the ReXGlue SDK (optional)
         shell: bash
         continue-on-error: true
+        env:
+          SDK_ALL: "1"
         run: |
           mkdir -p logs
           bash android/engine/ci/prepare_sdk.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rexglue-sdk-nx" 2>&1 | tee logs/sdk-prepare.log
