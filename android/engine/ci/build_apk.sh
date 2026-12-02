@@ -8,6 +8,13 @@
 #   build_apk.sh <sdk-dir-or-empty> <log-dir>
 set -uo pipefail
 
+# Writes the native libraries inside the APK to the log directory (helps diagnose "library not found").
+list_apk_libs() {
+  for apk in android/app/build/outputs/apk/debug/*.apk; do
+    unzip -l "$apk" | grep -E "lib/|classes" > "$logs/apk-contents.txt" || true
+  done
+}
+
 sdk="${1:-}"
 logs="${2:-logs}"
 mkdir -p "$logs"
@@ -18,6 +25,7 @@ if [ -n "$sdk" ] && [ -f "$sdk/.sdk_ready" ]; then
     if gradle -p android assembleDebug --no-daemon --stacktrace -Prexsdk.dir="$sdk" -Pdeadpool.full=true \
          -Psdl3.dir="$sdk/thirdparty/sdl3" -Pcmake.version=3.31.6 2>&1 | tee "$logs/full-build.log"; then
       echo "full" > "$logs/engine-mode.txt"
+      list_apk_libs
       exit 0
     fi
     echo "::warning::The build with the full SDK runtime failed. Trying the SDK core only. See the full-build.log artifact."
