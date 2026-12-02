@@ -1,0 +1,49 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f18a1fe..cf3bdba 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -252,8 +252,10 @@ configure_file(
+ 
+ # Output directories (multi-config appends /<Config>/ automatically)
+ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
+-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
+-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++if(NOT ANDROID)  # Android: the app's Gradle build decides where libraries go
++    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++endif()
+ 
+ # Sanitizer support for debugging memory corruption and undefined behavior
+ if(REXGLUE_ENABLE_SANITIZERS)
+@@ -292,7 +294,7 @@ add_subdirectory(src/audio)
+ add_subdirectory(src/graphics)
+ add_subdirectory(src/system)
+ add_subdirectory(src/kernel)
+-if(NOT REXGLUE_PLATFORM_SWITCH)
++if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID)
+     # Host-only: the recompiler and its CLI generate each game's C++ ahead of
+     # time. A Switch build consumes already-generated sources and needs neither.
+     add_subdirectory(src/codegen)
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+index b4c1a9f..7f646f7 100644
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -312,7 +312,17 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
+ endif()
+ 
+ # SDL3 is not built on Switch (libnx backends replace it).
+-if(NOT REXGLUE_PLATFORM_SWITCH)
++if(ANDROID)
++    # One shared libSDL3.so: SDLActivity (Java) and the runtime must talk to the same SDL. Android needs the
++    # subsystems that desktop builds switch off, so turn them back on.
++    set(SDL_SHARED ON CACHE BOOL "" FORCE)
++    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
++    set(SDL_UNIX_CONSOLE_BUILD OFF CACHE BOOL "" FORCE)
++    foreach(_opt SDL_FILE SDL_FILESYSTEM SDL_POWER SDL_SENSOR SDL_HAPTIC SDL_MISC SDL_CAMERA)
++        set(${_opt} ON CACHE BOOL "" FORCE)
++    endforeach()
++endif()
++if(NOT REXGLUE_PLATFORM_SWITCH AND NOT TARGET SDL3::SDL3)
+     add_subdirectory(sdl3)
+ endif()
+ 

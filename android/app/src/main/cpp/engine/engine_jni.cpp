@@ -90,3 +90,26 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zmod_deadpool_Engine_nativeInfo(JN
     const std::string info = BuildInfo();
     return env->NewStringUTF(info.c_str());
 }
+
+#if defined(DEADPOOL_HAVE_RUNTIME)
+std::string DeadpoolBootTest(const std::string& game_dir, const std::string& work_dir);  // engine_boot.cpp
+#endif
+
+// Runtime boot test (M2): returns a report, starts the SDK runtime without GPU and loads default.xex.
+extern "C" JNIEXPORT jstring JNICALL Java_com_zmod_deadpool_Engine_nativeBoot(JNIEnv* env, jclass, jstring gameDir,
+                                                                             jstring workDir) {
+#if defined(DEADPOOL_HAVE_RUNTIME)
+    auto str = [&](jstring j) {
+        const char* c = env->GetStringUTFChars(j, nullptr);
+        std::string s = c ? c : "";
+        if (c) env->ReleaseStringUTFChars(j, c);
+        return s;
+    };
+    const std::string report = DeadpoolBootTest(str(gameDir), str(workDir));
+    return env->NewStringUTF(report.c_str());
+#else
+    (void)gameDir;
+    (void)workDir;
+    return env->NewStringUTF("Runtime not included in this build (SDK core only or stub).\n");
+#endif
+}

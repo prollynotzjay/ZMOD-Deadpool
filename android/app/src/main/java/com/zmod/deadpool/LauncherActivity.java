@@ -54,6 +54,9 @@ public class LauncherActivity extends Activity {
     private Button selectBtn;
     private Button installBtn;
     private Button playBtn;
+    private Button bootBtn;
+    private TextView bootText;
+    private boolean booting;
     private TextView isoText;
     private TextView statusText;
     private TextView gameStateText;
@@ -229,6 +232,13 @@ public class LauncherActivity extends Activity {
         gameStateText = text("", 13, GRAY, false);
         card.addView(gameStateText, fullWidth(6));
 
+        bootBtn = button("4  Runtime boot test");
+        bootBtn.setOnClickListener(v -> onBootTestClicked());
+        card.addView(bootBtn, fullWidth(14));
+
+        bootText = text("", 12, GRAY, false);
+        card.addView(bootText, fullWidth(6));
+
         selectBtn.requestFocus();
         return root;
     }
@@ -239,6 +249,8 @@ public class LauncherActivity extends Activity {
         installBtn.setText(installing ? "CANCEL INSTALL"
             : (installed ? "2  INSTALL AGAIN" : "2  INSTALL GAME"));
         playBtn.setEnabled(installed && !installing);
+        bootBtn.setEnabled(installed && !installing && !booting && engineReady);
+        bootBtn.setText(booting ? "4  RUNNING..." : "4  RUNTIME BOOT TEST");
         progress.setVisibility(installing ? View.VISIBLE : View.GONE);
 
         if (installed) {
@@ -264,6 +276,7 @@ public class LauncherActivity extends Activity {
         styleButton(selectBtn);
         styleButton(installBtn);
         styleButton(playBtn);
+        styleButton(bootBtn);
     }
 
     private void setStatus(String s) {
@@ -271,6 +284,35 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------ actions
+
+    /** M2: starts the SDK runtime without graphics and loads the installed default.xex; shows the report. */
+    private void onBootTestClicked() {
+        final File game = installDir();
+        final File base = getExternalFilesDir(null);
+        if (game == null || base == null) {
+            return;
+        }
+        booting = true;
+        bootText.setTextColor(YELLOW);
+        bootText.setText("Booting the runtime...");
+        updateUi();
+        final File work = new File(base, "engine-work");
+        new Thread(() -> {
+            String report;
+            try {
+                report = Engine.nativeBoot(game.getAbsolutePath(), work.getAbsolutePath());
+            } catch (UnsatisfiedLinkError | RuntimeException e) {
+                report = "FAIL: " + e;
+            }
+            final String text = report == null ? "" : report;
+            runOnUiThread(() -> {
+                booting = false;
+                bootText.setTextColor(text.contains("BOOT TEST: PASS") ? GREEN : RED);
+                bootText.setText(text);
+                updateUi();
+            });
+        }, "engine-boot").start();
+    }
 
     private File installDir() {
         File base = getExternalFilesDir(null);

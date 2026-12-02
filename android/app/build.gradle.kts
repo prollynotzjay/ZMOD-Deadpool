@@ -10,6 +10,10 @@ val sdlDir: String = (findProperty("sdl3.dir") as String?) ?: "${rootDir}/third_
 // Optional: a patched rexglue-sdk-nx tree (android/engine/ci/prepare_sdk.sh makes one). When given, the
 // engine links the SDK's core library; without it the engine is a stub. Pass with -Prexsdk.dir=<path>.
 val rexSdkDir: String? = findProperty("rexsdk.dir") as String?
+// -Pdeadpool.full=true: build the whole SDK (runtime layer, M2) and use the SDK's SDL3 (pass -Psdl3.dir too).
+// It needs CMake 3.25+: -Pcmake.version=3.31.6 (CI installs it).
+val fullSdk: Boolean = (findProperty("deadpool.full") as String?) == "true"
+val cmakeVersion: String = (findProperty("cmake.version") as String?) ?: "3.22.1"
 
 android {
     namespace = "com.zmod.deadpool"
@@ -34,6 +38,9 @@ android {
                 if (rexSdkDir != null) {
                     arguments += listOf("-DDEADPOOL_SDK_DIR=$rexSdkDir")
                 }
+                if (fullSdk) {
+                    arguments += listOf("-DDEADPOOL_SDK_FULL=ON", "-DANDROID_STL=c++_shared")
+                }
             }
         }
     }
@@ -41,7 +48,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = cmakeVersion
         }
     }
 

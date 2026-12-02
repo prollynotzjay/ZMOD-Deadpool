@@ -27,4 +27,10 @@ final class Engine {
 
     /** Device checks, one per line. Only call after load() returned true. */
     static native String nativeInfo();
+
+    /**
+     * Runtime boot test (M2): starts the SDK runtime without graphics and loads default.xex from gameDir.
+     * Returns a report. Slow (seconds): call from a background thread. Only call after load() returned true.
+     */
+    static native String nativeBoot(String gameDir, String workDir);
 }
