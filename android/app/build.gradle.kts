@@ -14,6 +14,10 @@ val rexSdkDir: String? = findProperty("rexsdk.dir") as String?
 // It needs CMake 3.25+: -Pcmake.version=3.31.6 (CI installs it).
 val fullSdk: Boolean = (findProperty("deadpool.full") as String?) == "true"
 val cmakeVersion: String = (findProperty("cmake.version") as String?) ?: "3.22.1"
+// -Pdeadpool.codegen=<out/codegen-android>: link the recompiled game (M3). Local builds only
+// (tools/android/wsl-build-apk.sh): the code is made from your own default.xex, never build it in CI.
+val codegenDir: String? = findProperty("deadpool.codegen") as String?
+val recompJobs: String = (findProperty("deadpool.recomp.jobs") as String?) ?: "3"
 
 android {
     namespace = "com.zmod.deadpool"
@@ -40,6 +44,9 @@ android {
                 }
                 if (fullSdk) {
                     arguments += listOf("-DDEADPOOL_SDK_FULL=ON", "-DANDROID_STL=c++_shared")
+                    if (codegenDir != null) {
+                        arguments += listOf("-DDEADPOOL_CODEGEN_DIR=$codegenDir", "-DDEADPOOL_RECOMP_JOBS=$recompJobs")
+                    }
                 }
             }
         }

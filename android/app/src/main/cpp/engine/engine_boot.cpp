@@ -229,3 +229,114 @@ std::string DeadpoolBootTest(const std::string& game_dir, const std::string& wor
     }
     return out;
 }
+
+#if defined(DEADPOOL_HAVE_GAME)
+// ---------------------------------------------------------------------------------------------------------------
+// M3: game boot test. Runs the recompiled game (linked from tools/android/codegen.sh's output) from its entry point,
+// still without graphics, input or audio, for a fixed time, and reports how far it got. The game keeps running in
+// the background afterwards (there is no clean way to stop it yet): close the app before trying again.
+
+#include <rex/image_info.h>
+#include <rex/kernel/crt/heap.h>
+#include <rex/system/xthread.h>
+
+#include <deque>
+
+extern const rex::PPCImageInfo PPCImageConfig;  // generated deadpool_init.cpp
+
+namespace {
+
+std::string LogTail(const std::filesystem::path& file, size_t lines) {
+    std::ifstream f(file);
+    std::deque<std::string> tail;
+    for (std::string line; std::getline(f, line);) {
+        // "[2026-12-02 22:43:42.912] [info] [sys] [t11340] text" -> "[info] [sys] text": fits the phone's screen.
+        if (line.size() > 26 && line[0] == '[') line.erase(0, 26);
+        tail.push_back(std::move(line));
+        if (tail.size() > lines) tail.pop_front();
+    }
+    std::string out;
+    for (auto& l : tail) out += l + "\n";
+    return out;
+}
+
+rex::Runtime* g_game_runtime = nullptr;  // never freed: the game's threads keep using it
+
+}  // namespace
+
+std::string DeadpoolGameBoot(const std::string& game_dir, const std::string& work_dir, int seconds) {
+    namespace fs = std::filesystem;
+    std::string out;
+    if (g_game_runtime) {
+        return "The game already ran in this session. Close the app (swipe it away) and open it again.\n";
+    }
+    std::error_code ec;
+    fs::create_directories(work_dir, ec);
+
+    const fs::path crash_file = fs::path(work_dir) / "crash.txt";
+    if (fs::is_regular_file(crash_file, ec)) {
+        out += "PREVIOUS RUN CRASHED:\n" + ReadFile(crash_file) + "(saved as crash-last.txt)\n\n";
+        fs::rename(crash_file, fs::path(work_dir) / "crash-last.txt", ec);
+    }
+    std::snprintf(g_crash_path, sizeof(g_crash_path), "%s", crash_file.c_str());
+    InstallCrashHandler();
+
+    const fs::path log_path = fs::path(work_dir) / "engine.log";
+    const std::string log_file = log_path.string();
+    rex::LogConfig log_config;
+    log_config.log_file = log_file.c_str();
+    log_config.default_level = spdlog::level::debug;
+    log_config.flush_level = spdlog::level::trace;
+    rex::InitLogging(log_config);
+
+    auto fail = [&](const std::string& why) {
+        REXLOG_ERROR("game boot: {}", why);
+        return out + "FAIL: " + why + "\n\nlast log lines:\n" + LogTail(log_path, 12);
+    };
+
+    if (!fs::is_regular_file(fs::path(game_dir) / "default.xex", ec)) {
+        return fail("default.xex not found in " + game_dir);
+    }
+
+    REXLOG_INFO("game boot: creating runtime");
+    g_game_runtime = new rex::Runtime(game_dir, fs::path(work_dir) / "user", {}, fs::path(work_dir) / "cache");
+    rex::RuntimeConfig config;
+    config.kernel_init = rex::kernel::InitializeKernel;  // no graphics, input or audio yet (M4, M5)
+
+    rex::X_STATUS st = g_game_runtime->Setup(PPCImageConfig, std::move(config));
+    InstallCrashHandler();
+    if (XFAILED(st)) return fail("runtime setup with the game code, status " + Hex(st));
+    out += "Runtime with game code: OK\n";
+    if (PPCImageConfig.register_modules) PPCImageConfig.register_modules(g_game_runtime->kernel_state());
+
+    st = g_game_runtime->LoadXexImage("game:\\default.xex");
+    if (XFAILED(st)) return fail("loading default.xex, status " + Hex(st));
+    if (PPCImageConfig.rexcrt_heap &&
+        !rex::kernel::crt::InitHeap(REXCVAR_GET(rexcrt_heap_size_mb), g_game_runtime->memory())) {
+        return fail("C runtime heap");
+    }
+
+    auto main_thread = g_game_runtime->PrepareModuleLaunch();
+    if (!main_thread) return fail("could not create the game's main thread");
+    REXLOG_INFO("game boot: starting the game's main thread");
+    main_thread->Resume();
+
+    // Wait (100 ns units, negative = relative) until the main thread ends or the time is up.
+    uint64_t timeout = static_cast<uint64_t>(-int64_t(seconds) * 10'000'000);
+    st = main_thread->Wait(0, 0, 0, &timeout);
+    const bool still_running = (st == rex::X_STATUS(0x00000102));  // X_STATUS_TIMEOUT
+    REXLOG_INFO("game boot: after {} s the main thread is {}", seconds, still_running ? "still running" : "done");
+
+    out += "Game started at its entry point.\n";
+    if (still_running) {
+        out += "After " + std::to_string(seconds) + " s: still running, no crash.\n";
+        out += "GAME BOOT TEST: PASS\n";
+    } else {
+        out += "The game's main thread ended within " + std::to_string(seconds) + " s (status " + Hex(st) + ").\n";
+        out += "GAME BOOT TEST: ENDED EARLY\n";
+    }
+    out += "Close the app before running it again.\n\nlast log lines:\n" + LogTail(log_path, 20);
+    main_thread.release();  // keep it alive with the runtime
+    return out;
+}
+#endif

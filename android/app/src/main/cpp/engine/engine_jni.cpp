@@ -78,6 +78,11 @@ std::string BuildInfo() {
     std::snprintf(line, sizeof(line), "SDK core: linked (ReXGlue %s)\n", REXGLUE_VERSION_NUMERIC);
     out += line;
     out += FiberSwitchTest() ? "Fiber switch test: PASS\n" : "Fiber switch test: FAIL\n";
+#if defined(DEADPOOL_HAVE_GAME)
+    out += "Game code: included\n";
+#else
+    out += "Game code: not included\n";
+#endif
 #else
     out += "SDK core: not linked (stub engine)\n";
 #endif
@@ -94,6 +99,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zmod_deadpool_Engine_nativeInfo(JN
 #if defined(DEADPOOL_HAVE_RUNTIME)
 std::string DeadpoolBootTest(const std::string& game_dir, const std::string& work_dir);  // engine_boot.cpp
 #endif
+#if defined(DEADPOOL_HAVE_GAME)
+std::string DeadpoolGameBoot(const std::string& game_dir, const std::string& work_dir, int seconds);  // ditto
+#endif
 
 // Runtime boot test (M2): returns a report, starts the SDK runtime without GPU and loads default.xex.
 extern "C" JNIEXPORT jstring JNICALL Java_com_zmod_deadpool_Engine_nativeBoot(JNIEnv* env, jclass, jstring gameDir,
@@ -105,7 +113,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_zmod_deadpool_Engine_nativeBoot(JN
         if (c) env->ReleaseStringUTFChars(j, c);
         return s;
     };
+#if defined(DEADPOOL_HAVE_GAME)
+    // With the game code linked, the boot test runs the game itself (M3) for 30 seconds.
+    const std::string report = DeadpoolGameBoot(str(gameDir), str(workDir), 30);
+#else
     const std::string report = DeadpoolBootTest(str(gameDir), str(workDir));
+#endif
     return env->NewStringUTF(report.c_str());
 #else
     (void)gameDir;

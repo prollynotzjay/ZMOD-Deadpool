@@ -15,6 +15,51 @@ if(DEADPOOL_SDK_FULL)
                                REXGLUE_BUILD_CONFIG="Release")
     target_link_libraries(deadpool_engine PRIVATE rexruntime log android)
     message(STATUS "deadpool_engine: linking the full SDK runtime from ${DEADPOOL_SDK_DIR}")
+
+    # M3: the recompiled game (tools/android/codegen.sh output), only in local builds on the user's own PC
+    # (tools/android/wsl-build-apk.sh). Never in CI: the code is made from the user's default.xex.
+    if(DEADPOOL_CODEGEN_DIR)
+        set(_gen "${DEADPOOL_CODEGEN_DIR}/generated/default")
+        if(NOT EXISTS "${_gen}/sources.cmake" OR NOT EXISTS "${_gen}/deadpool_pch.h")
+            message(FATAL_ERROR "DEADPOOL_CODEGEN_DIR '${DEADPOOL_CODEGEN_DIR}' has no generated/default/ "
+                                "from tools/android/codegen.sh")
+        endif()
+        include("${_gen}/sources.cmake")  # GENERATED_SOURCES
+        add_library(deadpool_recomp OBJECT ${GENERATED_SOURCES})
+        set_target_properties(deadpool_recomp PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+                              POSITION_INDEPENDENT_CODE ON)
+        target_include_directories(deadpool_recomp PRIVATE "${_gen}")
+        target_link_libraries(deadpool_recomp PRIVATE rexruntime)
+        rexglue_apply_target_settings(deadpool_recomp)  # -march, -fno-strict-aliasing, -ffp-model=strict
+        # The app is a debug build (-O0 -g), but the game code is always optimised and without debug info: at -O0
+        # it would be far too slow, and 300 MB of source with full debug info would not link in 8 GB.
+        target_compile_options(deadpool_recomp PRIVATE -fno-char8_t -fexperimental-library -w -O2 -g0)
+        target_precompile_headers(deadpool_recomp PRIVATE "${_gen}/deadpool_pch.h")
+
+        # The registration unit is one huge function run once at start-up, and a few units hold very large
+        # functions (the codegen log names one of 2.2 MB): -O1 keeps their compile time and memory sane.
+        set(DEADPOOL_RECOMP_BIG_BYTES 3000000 CACHE STRING "Generated units above this size compile at -O1")
+        set(_big 0)
+        foreach(_src ${GENERATED_SOURCES})
+            file(SIZE "${_src}" _bytes)
+            get_filename_component(_name "${_src}" NAME)
+            if(_name STREQUAL "deadpool_register.cpp" OR _bytes GREATER DEADPOOL_RECOMP_BIG_BYTES)
+                set_source_files_properties("${_src}" PROPERTIES COMPILE_OPTIONS "-O1" SKIP_PRECOMPILE_HEADERS ON)
+                math(EXPR _big "${_big} + 1")
+            endif()
+        endforeach()
+
+        # Each game unit can take a few GB to compile: at most DEADPOOL_RECOMP_JOBS at once.
+        set(DEADPOOL_RECOMP_JOBS 3 CACHE STRING "Parallel compiles of generated game code")
+        set_property(GLOBAL APPEND PROPERTY JOB_POOLS deadpool_recomp_pool=${DEADPOOL_RECOMP_JOBS})
+        set_property(TARGET deadpool_recomp PROPERTY JOB_POOL_COMPILE deadpool_recomp_pool)
+
+        target_link_libraries(deadpool_engine PRIVATE deadpool_recomp)
+        target_compile_definitions(deadpool_engine PRIVATE DEADPOOL_HAVE_GAME=1)
+        list(LENGTH GENERATED_SOURCES _n)
+        message(STATUS "deadpool_engine: game code from ${_gen} (${_n} units, ${_big} at -O1, "
+                       "${DEADPOOL_RECOMP_JOBS} at a time)")
+    endif()
 else()
     add_library(deadpool_engine SHARED engine_jni.cpp)
     target_compile_features(deadpool_engine PRIVATE cxx_std_20)

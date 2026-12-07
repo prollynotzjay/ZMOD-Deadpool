@@ -250,7 +250,8 @@ public class LauncherActivity extends Activity {
             : (installed ? "2  INSTALL AGAIN" : "2  INSTALL GAME"));
         playBtn.setEnabled(installed && !installing);
         bootBtn.setEnabled(installed && !installing && !booting && engineReady);
-        bootBtn.setText(booting ? "4  RUNNING..." : "4  RUNTIME BOOT TEST");
+        final boolean game = engineInfo.contains("Game code: included");
+        bootBtn.setText(booting ? "4  RUNNING..." : (game ? "4  GAME BOOT TEST" : "4  RUNTIME BOOT TEST"));
         progress.setVisibility(installing ? View.VISIBLE : View.GONE);
 
         if (installed) {
@@ -266,8 +267,7 @@ public class LauncherActivity extends Activity {
             engineText.setText("ENGINE: CHECKING...");
         } else if (engineReady) {
             engineText.setTextColor(GREEN);
-            engineText.setText("ENGINE: READY\n" + engineInfo
-                + "Game code: not included yet.\nPLAY opens the test screen for now.");
+            engineText.setText("ENGINE: READY\n" + engineInfo + "PLAY opens the test screen for now.");
         } else {
             engineText.setTextColor(YELLOW);
             engineText.setText("ENGINE: NOT LOADED\n" + engineInfo);
@@ -294,7 +294,8 @@ public class LauncherActivity extends Activity {
         }
         booting = true;
         bootText.setTextColor(YELLOW);
-        bootText.setText("Booting the runtime...");
+        bootText.setText(engineInfo.contains("Game code: included")
+            ? "Running the game for 30 seconds..." : "Booting the runtime...");
         updateUi();
         final File work = new File(base, "engine-work");
         new Thread(() -> {
@@ -307,7 +308,8 @@ public class LauncherActivity extends Activity {
             final String text = report == null ? "" : report;
             runOnUiThread(() -> {
                 booting = false;
-                bootText.setTextColor(text.contains("BOOT TEST: PASS") ? GREEN : RED);
+                bootText.setTextColor(text.contains("BOOT TEST: PASS") ? GREEN
+                    : (text.contains("ENDED EARLY") ? YELLOW : RED));
                 bootText.setText(text);
                 updateUi();
             });
