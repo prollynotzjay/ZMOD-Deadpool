@@ -1,45 +1,45 @@
-# Android port: status and plan
+# Android port: status and notes
 
 ## Where this stands
 
-This repo started as a fork of [deadpool-nx](https://github.com/panalexeu/deadpool-nx), a Switch port that draws with deko3d. The game itself does **not** run on Android yet.
+The game runs on Android: it boots, plays the intro videos with sound and reaches gameplay with a controller. Tested on one phone so far: Mali-G720 MC7 (Arm driver r49p1), Android 16 (API 36), 4 KB pages.
 
-What exists now is **phase 0**, an Android app shell in `android/`:
+| Milestone | State |
+|---|---|
+| M1: engine skeleton (`libdeadpool_engine.so`) built with the NDK | done |
+| M2: runtime layer: the whole SDK builds for Android (patches 0001-0007), `default.xex` loads | done |
+| M3: codegen to arm64 on your own PC (`tools/android/codegen.sh`), game code linked into the APK | done |
+| M4: Vulkan Xenos graphics on Android (`engine_play.cpp`, patch 0008) | done |
+| M5: controller (SDL) and sound (SDL, XMA via FFmpeg) | done; no touch controls |
+| M6: performance and widescreen | in progress |
 
-- a launcher: browse for your ISO, install the game files from it, then play
-- a test screen (SDL3) that shows the game-file status and gamepad input, labelled for a PS4 controller
-- builds in GitHub Actions (`.github/workflows/android-shell.yml`)
-- **M1, the engine skeleton**: `libdeadpool_engine.so`, built with the NDK and loaded by the launcher, which shows `ENGINE: READY` plus device checks (Android version, memory page size, a 4 GiB address reservation, and, when the SDK links, a fiber switch test). It contains no game code.
+## How the APK is put together
 
-Status: M1 is done and verified on a device (engine READY, SDK core linked, fiber switch test PASS). M2 (runtime layer): the whole SDK builds with the NDK (probe: 0 errors); the APK now links it and the launcher has a **Runtime boot test** button (starts the runtime without graphics and loads default.xex).
+- `android/app/src/main/cpp/engine/`: `libdeadpool_engine.so`. `engine_jni.cpp` is the launcher's device checks, `engine_boot.cpp` the boot tests and the crash reporter, `engine_play.cpp` Play: the SDK's `ReXApp` with the Vulkan Xenos GPU (`rexgpu-xenos`, created directly: the SDK's plugin loader looks next to an executable, which an Android app does not have).
+- `android/engine/sdk-patches/`: Android patches on top of the pinned rexglue-sdk-nx and its 17 Switch patches, applied by `android/engine/ci/prepare_sdk.sh`.
+- `MainActivity.java` (an `SDLActivity`) runs `SDL_main` from the engine when the build has game code, and the old SDL test screen (`libmain.so`) when it doesn't. It passes the paths and the settings below as `--cvar=value` arguments.
 
-## Test phase 0
+## Android-specific settings (MainActivity.java)
 
-1. Push these files, open the Actions tab, run "Android shell APK", download the `zmod-deadpool-shell-debug-apk` artifact.
-2. Install the APK (it is debug-signed; allow installs from your file manager or use `adb install`).
-3. Open the app. In the launcher, tap **Browse for ISO**, pick your Deadpool Xbox 360 ISO, then tap **Install game**. Wait for the progress bar to finish; it shows "GAME FILES: INSTALLED" when done.
-4. Optional: pair a PS4 controller in Android Bluetooth settings (hold Share + PS until the light bar flashes), or connect it by USB. The launcher works with the D-pad and Cross.
-4b. The launcher's engine line should read `ENGINE: READY`. Its second line says `SDK core: linked` (the ReXGlue core library built with the NDK) or `not linked (stub engine)` (the SDK step failed in CI; download the `build-logs` artifact and send me `sdk-build.log`). `NOT LOADED` means the library failed to load; the message under it says why.
-5. Tap **Play**. For now this opens the test screen. Pass: it shows `default.xex: FOUND`, `TransGame/: FOUND`, and (with a controller) the controller name, pressed buttons and moving sticks.
+| Setting | Why |
+|---|---|
+| `vulkan_require_geometry_shader=false`, `vulkan_require_fill_mode_non_solid=false` | Mali lacks these; the SDK has fallbacks |
+| `async_shader_compilation=false` | frames using a shader still compiling were skipped, which made the intro videos flicker |
+| `occlusion_query_enable=false` | the SDK ends an occlusion query in a different command buffer than it began it in; desktop drivers allow it, Mali's crashes in `vkCmdEndQuery` |
+| `zmod_screen_aspect` | the screen's shape, for the widescreen mode (`tools/android/patch_scene_android.py`) |
+| `perf_log_csv` | per-frame performance log in `engine-work/perf.csv` |
 
-If the build fails, the first things to check are the SDL tag (`SDL_TAG` in the workflow), the NDK version, and the Gradle/AGP pairing in `android/build.gradle.kts`.
+## Known issues and notes
 
-## What is still missing for the real game
+- `vertexPipelineStoresAndAtomics` is missing on Mali (patch 0008 makes it optional): draws whose vertex shader exports memory are skipped.
+- The playable APK is a release build: in a debug build the SDK's debug-only asserts abort the game (a vertex fetch stride check in the shader analyser).
+- Widescreen renders the 3D view at the screen's aspect ratio (capped at 21:9); whether the game's HUD and menus place themselves correctly is still being checked. `zmod_widescreen=false` turns it off; `zmod_scene_height=540` renders at 540p for speed.
+- Not done yet: touch controls, the Switch build's code speed-ups (leaf prologue, stack access, inlining, registers in locals), a saved pipeline cache, and a native renderer (porting deko3d's to Vulkan).
 
-1. **Android runtime layer.** The Switch build relies on Switch services for memory, threads, files, audio and input. Each needs an Android equivalent (large memory reservation, threads, SDL audio and input).
-2. **A Vulkan renderer.** The SDK this port is built on already contains a Vulkan Xenos backend; the Deadpool app just doesn't use it (it uses its own deko3d renderer). The first step is to turn that backend on for Android, not to write one. See [PORT_AUDIT.md](PORT_AUDIT.md) for the details and the two options.
-3. **Shaders.** The Switch pipeline converts shaders to DKSH. The Vulkan path compiles to SPIR-V at run time, so a saved pipeline cache will be needed to avoid stutter.
-4. **ARM-specific fixes** already done for the Switch (memory barriers, NEON) should carry over, but this is unverified.
-5. **Performance.** The Switch build is CPU-bound in fights at 30 fps and 540p. Phones will need testing.
+## Why the playable build can't run in a public repo
 
-## Why the full build can't run in a public repo
+Codegen needs your own `default.xex`, and the generated code is derived from the game. It must never be pushed to a public repo or published. The public CI builds only the launcher and engine; the playable APK is built locally (see the README).
 
-Codegen needs your own `default.xex`, and the generated code and shaders are derived from the game. They must never be pushed to a public repo or published as release files. A public CI run can only build the shell above.
+## Diagnostics
 
-A full CI build would have to run in a private repo or a private runner that fetches the game from private storage. Locally, the steps are the ones in the README (`tools/setup.sh`, then `tools/switch/codegen.sh`, with the Android toolchain in place of the Switch one).
-
-## M2 probe
-
-The runtime layer needs the SDK's filesystem, kernel, system, UI, audio (FFmpeg), input and Vulkan code built for Android, which the SDK does not support yet. To list every problem in one go: Actions -> Android shell APK -> Run workflow -> tick **probe**. Download the `probe-logs` artifact (`probe-errors.txt` first).
-
-After installing the game, tap **4 Runtime boot test**. A pass shows the title ID (415608EC), the image base, the entry point and `BOOT TEST: PASS`. A failure shows the reason; the full log is in `Android/data/com.zmod.deadpool/files/engine-work/engine.log`.
+On the phone, `Android/data/com.zmod.deadpool/files/engine-work/` holds `game.log` (Play), `engine.log` (boot tests), `crash-last.txt` (the last crash: signal, guest memory info, backtrace with library offsets, the end of stderr), `stderr.log` and `perf.csv`. To decode a backtrace, send the matching unstripped library from `android/app/build/intermediates/cxx/.../obj/arm64-v8a/`.
