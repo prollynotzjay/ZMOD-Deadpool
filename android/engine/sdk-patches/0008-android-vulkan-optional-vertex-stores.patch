@@ -1,0 +1,45 @@
+Android: vertexPipelineStoresAndAtomics optional (Mali GPUs lack it).
+
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -117,11 +117,20 @@
+       return nullptr;
+     }
+     if (!supported_features.vertexPipelineStoresAndAtomics) {
++#if REX_PLATFORM_ANDROID
++      // Mali GPUs lack it. Vertex shaders that export memory (rare) then fail their draw
++      // (command_processor.cpp); everything else renders.
++      REXLOG_WARN(
++          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics: vertex shader "
++          "memory export is unavailable (Android: continuing without it)",
++          properties.deviceName);
++#else
+       REXLOG_WARN(
+           "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics, which "
+           "is required for Vulkan GPU emulation parity",
+           properties.deviceName);
+       return nullptr;
++#endif
+     }
+     if (REXCVAR_GET(vulkan_require_geometry_shader) && !supported_features.geometryShader) {
+       REXLOG_WARN(
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -930,10 +930,17 @@
+     return false;
+   }
+   if (!device_properties.vertexPipelineStoresAndAtomics) {
++#if REX_PLATFORM_ANDROID
++    // See vulkan_device.cpp: Mali. Only draws whose vertex shader exports memory fail.
++    REXGPU_WARN(
++        "Vulkan vertexPipelineStoresAndAtomics is unsupported by the selected device: "
++        "vertex shader memory export draws will be skipped");
++#else
+     REXGPU_ERROR(
+         "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
+         "D3D12 parity, but unsupported by the selected device");
+     return false;
++#endif
+   }
+   if (!device_properties.geometryShader) {
+     if (REXCVAR_GET(vulkan_require_geometry_shader)) {

@@ -59,6 +59,18 @@ android {
         }
     }
 
+    buildTypes {
+        // The game APK (tools/android/wsl-build-apk.sh) is a release build: the native code is optimised
+        // (RelWithDebInfo: -O2) and the SDK's debug-only asserts are off (NDEBUG). In a debug build the whole
+        // engine, GPU emulation included, ran unoptimised, and harmless sanity asserts aborted the game (a
+        // vertex fetch stride check in the shader analyser, after the intro videos). It is signed with the same
+        // local debug key as before, so it installs over the debug APK. The GitHub build stays a debug build.
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+        }
+    }
+
     sourceSets {
         getByName("main") {
             // SDLActivity and friends live in the SDL source tree.

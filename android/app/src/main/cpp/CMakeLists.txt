@@ -27,7 +27,10 @@ if(DEADPOOL_SDK_FULL)
     # by name (MainActivity.getLibraries) and failed with "libSDL3.so not found". The other SDK libraries keep
     # their "d": they are only found through DT_NEEDED, never by name.
     if(TARGET SDL3-shared)
-        set_target_properties(SDL3-shared PROPERTIES DEBUG_POSTFIX "" OUTPUT_NAME SDL3)
+        # The SDK also sets CMAKE_RELWITHDEBINFO_POSTFIX "rd": the release game APK got libSDL3rd.so. No suffix in
+        # any build type.
+        set_target_properties(SDL3-shared PROPERTIES OUTPUT_NAME SDL3 DEBUG_POSTFIX "" RELWITHDEBINFO_POSTFIX ""
+                              RELEASE_POSTFIX "" MINSIZEREL_POSTFIX "")
     else()
         message(FATAL_ERROR "The SDK did not define the SDL3-shared target")
     endif()

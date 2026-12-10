@@ -16,3 +16,13 @@ deadpool-extract
 __pycache__/
 # PGO profile (counts from play sessions of the recompiled game)
 pgo/
+android/.cxx/
+android/.gradle/
+android/local.properties
+android/app/build/
+deadpool-extract/
+*.apk
+.cxx/
+android/app/.cxx/
+.cxx/
+android/app/.cxx/

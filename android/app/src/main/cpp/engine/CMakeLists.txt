@@ -56,6 +56,22 @@ if(DEADPOOL_SDK_FULL)
 
         target_link_libraries(deadpool_engine PRIVATE deadpool_recomp)
         target_compile_definitions(deadpool_engine PRIVATE DEADPOOL_HAVE_GAME=1)
+
+        # M4: Play runs the game in a window, with the SDK's Vulkan Xenos GPU (rexgpu-xenos). It is linked here
+        # and created directly: the SDK's plugin loader looks next to an executable, which an Android app lacks.
+        if(NOT TARGET rexgpu-xenos)
+            message(FATAL_ERROR "The SDK did not build rexgpu-xenos (its Vulkan GPU)")
+        endif()
+        # The ReXApp class is not inside rexruntime: the SDK compiles rex_app.cpp into each app
+        # (rexglue_configure_target), without its desktop main(), which engine_play.cpp replaces (SDL_main).
+        if(NOT REXGLUE_SHARE_DIR)
+            set(REXGLUE_SHARE_DIR "${DEADPOOL_SDK_DIR}/src/ui")
+        endif()
+        target_sources(deadpool_engine PRIVATE engine_play.cpp "${REXGLUE_SHARE_DIR}/rex_app.cpp")
+        target_link_libraries(deadpool_engine PRIVATE rexgpu-xenos)
+        # rex_app.cpp includes imgui.h; imgui's code is already inside rexruntime, so only its include path.
+        target_include_directories(deadpool_engine PRIVATE
+            $<TARGET_PROPERTY:imgui,INTERFACE_INCLUDE_DIRECTORIES>)
         list(LENGTH GENERATED_SOURCES _n)
         message(STATUS "deadpool_engine: game code from ${_gen} (${_n} units, ${_big} at -O1, "
                        "${DEADPOOL_RECOMP_JOBS} at a time)")

@@ -11,6 +11,8 @@
     <application
         android:allowBackup="false"
         android:label="ZMOD Deadpool"
+        android:appCategory="game"
+        android:isGame="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
         <!-- Launcher: choose the ISO, install, play. -->

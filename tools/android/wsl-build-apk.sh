@@ -9,7 +9,8 @@
 #   1. once: installs Java 17, the Android SDK (platform 34, build tools, NDK r27, CMake) in ~/android-sdk and
 #      Gradle 8.9 in ~/.local/share/gradle-8.9, the same versions the GitHub build uses
 #   2. prepares the patched engine SDK in ~/zmod-build/rexglue-sdk-nx (again only when the patches change)
-#   3. builds the debug APK with the game code linked into libdeadpool_engine.so
+#   3. builds the APK with the game code linked into libdeadpool_engine.so: a release build (optimised, the
+#      SDK's debug-only asserts off), signed with your local debug key
 #   4. copies it to your Windows Downloads folder as zmod-deadpool-game.apk
 #
 # The first build is long (the SDK, FFmpeg and 300 MB of game code: expect 1-2 hours); later ones only rebuild
@@ -94,7 +95,7 @@ jobs=$(( mem_gb * 2 / 5 )); [ "$jobs" -ge 1 ] || jobs=1
 echo "RAM for Linux: ${mem_gb} GB -> $jobs game-code compiles at a time"
 mkdir -p "$(dirname "$log")"
 start=$(date +%s)
-if ! "$gradle" -p android assembleDebug --no-daemon --stacktrace \
+if ! "$gradle" -p android assembleRelease --no-daemon --stacktrace \
       -Prexsdk.dir="$engine_sdk" -Pdeadpool.full=true -Psdl3.dir="$engine_sdk/thirdparty/sdl3" \
       -Pcmake.version=3.31.6 -Pdeadpool.codegen="$codegen" -Pdeadpool.recomp.jobs="$jobs" \
       -Dorg.gradle.jvmargs=-Xmx2g > "$log" 2>&1; then
@@ -106,7 +107,7 @@ fi
 echo "built in $(( ($(date +%s) - start) / 60 )) min"
 
 echo "== 4/4 copy"
-apk="$(ls android/app/build/outputs/apk/debug/*.apk | head -1)"
+apk="$(ls android/app/build/outputs/apk/release/*.apk | head -1)"
 ls -la "$apk"
 unzip -l "$apk" | grep "lib/arm64-v8a/" || true
 win_user="$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r' || true)"

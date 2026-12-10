@@ -30,6 +30,7 @@
 #include <rex/logging.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
 #include <rex/system/user_module.h>
 #include <rex/system/xex_module.h>
 
@@ -45,6 +46,7 @@ std::string Hex(uint32_t v) {
 // Crash report
 
 char g_crash_path[1024];
+char g_stderr_path[1024];  // Play's stderr, captured to a file: failed asserts print their message there
 const int kCrashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
 struct sigaction g_previous[NSIG];
 
@@ -106,30 +108,154 @@ _Unwind_Reason_Code BacktraceFrame(_Unwind_Context* ctx, void* arg) {
     return ++state->frames >= 64 ? _URC_END_OF_STACK : _URC_NO_REASON;
 }
 
-void CrashHandler(int sig, siginfo_t* info, void* ucontext) {
-    const int fd = open(g_crash_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd >= 0) {
-        char line[256];
-        std::snprintf(line, sizeof(line), "%s, code %d, fault address 0x%zx, thread %d\n", SignalName(sig),
-                      info ? info->si_code : 0,
-                      static_cast<size_t>(info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0),
-                      static_cast<int>(gettid()));
+// Describes a host fault address that falls inside the guest (Xbox 360) memory: which guest address it is, which
+// heap holds it, and what that heap thinks the page is (free / reserved / committed, protection).
+void WriteGuestInfo(int fd, uintptr_t host_addr) {
+    auto* ks = rex::system::kernel_state();
+    rex::memory::Memory* memory = ks ? ks->memory() : nullptr;
+    if (!memory) return;
+    char line[256];
+    const auto vbase = reinterpret_cast<uintptr_t>(memory->virtual_membase());
+    const auto pbase = reinterpret_cast<uintptr_t>(memory->physical_membase());
+    uint32_t guest = 0;
+    if (host_addr >= vbase && host_addr - vbase < 0x100000000ull) {
+        guest = static_cast<uint32_t>(host_addr - vbase);
+        std::snprintf(line, sizeof(line), "guest virtual address: %08X\n", guest);
+    } else if (pbase && host_addr >= pbase && host_addr - pbase < 0x20000000ull) {
+        std::snprintf(line, sizeof(line), "guest physical address: %08X (physical view, not a virtual address)\n",
+                      static_cast<uint32_t>(host_addr - pbase));
         WriteStr(fd, line);
-#if defined(__aarch64__)
-        if (ucontext) {
-            const auto* uc = static_cast<const ucontext_t*>(ucontext);
-            WriteAddr(fd, "pc: ", static_cast<uintptr_t>(uc->uc_mcontext.pc));
-            WriteAddr(fd, "lr: ", static_cast<uintptr_t>(uc->uc_mcontext.regs[30]));
-        }
-#endif
-        WriteStr(fd, "backtrace:\n");
-        BacktraceState state{fd, 0};
-        _Unwind_Backtrace(BacktraceFrame, &state);
-        close(fd);
+        return;
+    } else {
+        WriteStr(fd, "fault address is outside guest memory\n");
+        return;
     }
-    // Hand the signal to whoever had it before (the SDK's SEH handler, then Android's own), as if we weren't here.
-    sigaction(sig, &g_previous[sig], nullptr);
-    raise(sig);
+    WriteStr(fd, line);
+    rex::memory::BaseHeap* heap = memory->LookupHeap(guest);
+    if (!heap) {
+        WriteStr(fd, "heap: none (address is in no guest heap)\n");
+        return;
+    }
+    std::snprintf(line, sizeof(line), "heap: base %08X, page size %u, host offset %u, %s\n", heap->heap_base(),
+                  heap->page_size(), heap->host_address_offset(),
+                  heap->heap_type() == rex::memory::HeapType::kGuestPhysical ? "physical" : "virtual");
+    WriteStr(fd, line);
+    rex::memory::HeapAllocationInfo region{};
+    if (heap->QueryRegionInfo(guest & ~(heap->page_size() - 1), &region)) {
+        std::snprintf(line, sizeof(line),
+                      "region: base %08X size %08X, allocation %08X size %08X, state %X (1000 commit, 2000 "
+                      "reserve), protect %X, allocation protect %X\n",
+                      region.base_address, region.region_size, region.allocation_base, region.allocation_size,
+                      region.state, region.protect, region.allocation_protect);
+        WriteStr(fd, line);
+    }
+}
+
+void WriteCrashReport(int sig, siginfo_t* info, void* ucontext, const char* note) {
+    const int fd = open(g_crash_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    char line[256];
+    std::snprintf(line, sizeof(line), "%s, code %d, fault address 0x%zx, thread %d\n", SignalName(sig),
+                  info ? info->si_code : 0,
+                  static_cast<size_t>(info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0),
+                  static_cast<int>(gettid()));
+    WriteStr(fd, line);
+    if (note) WriteStr(fd, note);
+#if defined(__aarch64__)
+    if (ucontext) {
+        const auto* uc = static_cast<const ucontext_t*>(ucontext);
+        WriteAddr(fd, "pc: ", static_cast<uintptr_t>(uc->uc_mcontext.pc));
+        WriteAddr(fd, "lr: ", static_cast<uintptr_t>(uc->uc_mcontext.regs[30]));
+    }
+#endif
+    if ((sig == SIGSEGV || sig == SIGBUS) && info) {
+        WriteGuestInfo(fd, reinterpret_cast<uintptr_t>(info->si_addr));
+    }
+    WriteStr(fd, "backtrace:\n");
+    BacktraceState state{fd, 0};
+    _Unwind_Backtrace(BacktraceFrame, &state);
+    if (g_stderr_path[0]) {
+        // The last 3 KB of stderr: a failed assert's message (file, line, expression) ends up there.
+        const int err = open(g_stderr_path, O_RDONLY | O_CLOEXEC);
+        if (err >= 0) {
+            const off_t size = lseek(err, 0, SEEK_END);
+            if (size > 0) {
+                WriteStr(fd, "stderr (last lines):\n");
+                lseek(err, size > 3072 ? size - 3072 : 0, SEEK_SET);
+                char buf[1024];
+                ssize_t n;
+                while ((n = read(err, buf, sizeof(buf))) > 0) write(fd, buf, static_cast<size_t>(n));
+            }
+            close(err);
+        }
+    }
+    close(fd);
+}
+
+// Calls the handler that was installed before ours with the real fault details. False if there was none (the
+// default action, which would kill the process).
+bool CallPreviousHandler(int sig, siginfo_t* info, void* ucontext) {
+    const struct sigaction& prev = g_previous[sig];
+    if (prev.sa_flags & SA_SIGINFO) {
+        if (!prev.sa_sigaction) return false;
+        prev.sa_sigaction(sig, info, ucontext);
+        return true;
+    }
+    if (prev.sa_handler == SIG_DFL || prev.sa_handler == SIG_IGN) return false;
+    prev.sa_handler(sig);
+    return true;
+}
+
+bool HandlerIsNowDefault(int sig) {
+    struct sigaction cur{};
+    sigaction(sig, nullptr, &cur);
+    return !(cur.sa_flags & SA_SIGINFO) && cur.sa_handler == SIG_DFL;
+}
+
+thread_local uintptr_t t_fault_pc = 0;
+thread_local uintptr_t t_fault_addr = 0;
+thread_local int t_fault_repeats = 0;
+constexpr int kFaultRepeatLimit = 16;
+
+// Memory faults are normal here: the SDK protects guest memory pages to notice writes (GPU texture and buffer
+// watches, GPU registers) and its handler fixes them up. So for those, ours only watches: it passes every fault
+// on, untouched, to the SDK's handler. A fault is fatal when the SDK's handler gives up: it either resets the
+// signal to the default (its SEH handler does) or returns without fixing anything, so the same instruction
+// faults on the same address again and again. That used to loop forever: a frozen game. Now it is reported and
+// the process ends. Other signals (abort, illegal instruction...) are reported straight away.
+void CrashHandler(int sig, siginfo_t* info, void* ucontext) {
+    const bool memory_fault = (sig == SIGSEGV || sig == SIGBUS) && info && info->si_code > 0;
+    const char* note = nullptr;
+    if (memory_fault) {
+        uintptr_t pc = 0;
+#if defined(__aarch64__)
+        if (ucontext) pc = static_cast<uintptr_t>(static_cast<const ucontext_t*>(ucontext)->uc_mcontext.pc);
+#endif
+        const auto addr = reinterpret_cast<uintptr_t>(info->si_addr);
+        if (pc == t_fault_pc && addr == t_fault_addr) {
+            ++t_fault_repeats;
+        } else {
+            t_fault_pc = pc;
+            t_fault_addr = addr;
+            t_fault_repeats = 0;
+        }
+        if (t_fault_repeats < kFaultRepeatLimit) {
+            if (CallPreviousHandler(sig, info, ucontext) && !HandlerIsNowDefault(sig)) {
+                return;  // handled (or to be retried once more)
+            }
+            note = "The SDK's fault handler gave up on this fault.\n";
+        } else {
+            note = "The same instruction faulted on the same address 16 times: no handler fixes it (this used to "
+                   "freeze the game).\n";
+        }
+    }
+    WriteCrashReport(sig, info, ucontext, note);
+    // Die with the default action: a memory fault re-faults on return, anything else is raised again.
+    struct sigaction dfl{};
+    dfl.sa_handler = SIG_DFL;
+    sigemptyset(&dfl.sa_mask);
+    sigaction(sig, &dfl, nullptr);
+    if (!memory_fault) raise(sig);
 }
 
 // Installed before the runtime starts and again after Runtime::Setup, because the SDK installs its own SEH
@@ -155,6 +281,31 @@ std::string ReadFile(const std::filesystem::path& p) {
 }
 
 }  // namespace
+
+// For Play (engine_play.cpp): the same crash report, written to <work_dir>/crash.txt. The launcher shows it the
+// next time it opens.
+void DeadpoolCrashReportBegin(const std::string& work_dir) {
+    std::snprintf(g_crash_path, sizeof(g_crash_path), "%s",
+                  (std::filesystem::path(work_dir) / "crash.txt").c_str());
+    // Android sends a native app's stderr nowhere. Failed asserts (the SDK's rex_assert_fail, and bionic's
+    // assert() which also copies its message to stderr) print there: keep it in <work_dir>/stderr.log.
+    std::snprintf(g_stderr_path, sizeof(g_stderr_path), "%s",
+                  (std::filesystem::path(work_dir) / "stderr.log").c_str());
+    const int err = open(g_stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (err >= 0) {
+        dup2(err, STDERR_FILENO);
+        close(err);
+        setvbuf(stderr, nullptr, _IONBF, 0);
+    } else {
+        g_stderr_path[0] = 0;
+    }
+    InstallCrashHandler();
+}
+
+// Again after the runtime is set up: the SDK installs its own handler for SIGSEGV and friends there.
+void DeadpoolCrashReportReinstall() {
+    InstallCrashHandler();
+}
 
 std::string DeadpoolBootTest(const std::string& game_dir, const std::string& work_dir) {
     namespace fs = std::filesystem;
@@ -238,6 +389,7 @@ std::string DeadpoolBootTest(const std::string& game_dir, const std::string& wor
 
 #include <rex/image_info.h>
 #include <rex/kernel/crt/heap.h>
+#include <rex/input/input_system.h>
 #include <rex/system/xthread.h>
 
 #include <deque>
@@ -301,7 +453,12 @@ std::string DeadpoolGameBoot(const std::string& game_dir, const std::string& wor
     REXLOG_INFO("game boot: creating runtime");
     g_game_runtime = new rex::Runtime(game_dir, fs::path(work_dir) / "user", {}, fs::path(work_dir) / "cache");
     rex::RuntimeConfig config;
-    config.kernel_init = rex::kernel::InitializeKernel;  // no graphics, input or audio yet (M4, M5)
+    config.kernel_init = rex::kernel::InitializeKernel;  // no graphics or audio in this test
+    // An input system with no controllers: the game polls input (XamInputGetState), and with no input system
+    // at all that crashed (the previous crash report).
+    config.input_factory = [](bool) -> std::unique_ptr<rex::system::IInputSystem> {
+        return rex::input::CreateDefaultInputSystem(true);
+    };
 
     rex::X_STATUS st = g_game_runtime->Setup(PPCImageConfig, std::move(config));
     InstallCrashHandler();

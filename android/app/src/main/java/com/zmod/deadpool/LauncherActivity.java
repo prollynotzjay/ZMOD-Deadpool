@@ -82,6 +82,33 @@ public class LauncherActivity extends Activity {
         refreshEngineState();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showPlayCrash();
+    }
+
+    /** If Play crashed, its crash report (engine_boot.cpp) is in engine-work/crash.txt: show it once. */
+    private void showPlayCrash() {
+        final File base = getExternalFilesDir(null);
+        if (base == null || bootText == null) return;
+        final File work = new File(base, "engine-work");
+        final File crash = new File(work, "crash.txt");
+        if (!crash.isFile()) return;
+        String report;
+        try {
+            report = new String(java.nio.file.Files.readAllBytes(crash.toPath()), "UTF-8");
+        } catch (java.io.IOException e) {
+            report = String.valueOf(e.getMessage());
+        }
+        final File last = new File(work, "crash-last.txt");
+        last.delete();
+        crash.renameTo(last);
+        bootText.setTextColor(RED);
+        bootText.setText("THE GAME CRASHED (saved as engine-work/crash-last.txt, log: engine-work/game.log):\n"
+            + report);
+    }
+
     /** Loads the native engine library and runs its device checks, off the UI thread. */
     private void refreshEngineState() {
         new Thread(() -> {
@@ -226,7 +253,8 @@ public class LauncherActivity extends Activity {
         card.addView(statusText, fullWidth(6));
 
         playBtn = button("3  Play");
-        playBtn.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)));
+        playBtn.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)
+            .putExtra(MainActivity.EXTRA_GAME, engineInfo.contains("Game code: included"))));
         card.addView(playBtn, fullWidth(14));
 
         gameStateText = text("", 13, GRAY, false);
@@ -267,7 +295,8 @@ public class LauncherActivity extends Activity {
             engineText.setText("ENGINE: CHECKING...");
         } else if (engineReady) {
             engineText.setTextColor(GREEN);
-            engineText.setText("ENGINE: READY\n" + engineInfo + "PLAY opens the test screen for now.");
+            engineText.setText("ENGINE: READY\n" + engineInfo + (engineInfo.contains("Game code: included")
+                ? "PLAY starts the game (graphics test)." : "PLAY opens the test screen for now."));
         } else {
             engineText.setTextColor(YELLOW);
             engineText.setText("ENGINE: NOT LOADED\n" + engineInfo);
