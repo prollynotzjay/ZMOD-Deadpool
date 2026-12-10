@@ -2,7 +2,7 @@
 
 An Android port of the Xbox 360 version of *Deadpool* (2013), based on [deadpool-nx](https://github.com/panalexeu/deadpool-nx) (static recompilation with rexglue-sdk, Unreal Engine 3).
 
-> **Status: early but playable.** The game runs natively on Android: it boots, plays the intro videos with sound and reaches gameplay, with a controller. It has been tested on one phone so far (Mali-G720 GPU, Android 16). Performance tuning and a widescreen mode are in progress. There are no touch controls yet.
+> **Status: early and unplayable.** The game runs natively on Android: it boots, plays the intro videos with sound and reaches gameplay, with a controller. It has been tested on one phone so far (Mali-G720 GPU, Android 16). Performance tuning and a widescreen mode are in progress. There are no touch controls yet.
 
 It needs your **legally owned** copy of the game. No game data and no recompiled code are part of this repository, and you build the playable APK yourself from your own copy (see [Building](#building)).
 
